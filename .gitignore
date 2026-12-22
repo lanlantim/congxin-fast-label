@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+**/node_modules/
+*.tsbuildinfo
+src/WebLabel.Server/wwwroot/
+artifacts/
+data/
+*.user
+*.suo
+.DS_Store
+tools/
+fonts/
+logs/
+backups/
+tmp/
+appsettings.Production.json
