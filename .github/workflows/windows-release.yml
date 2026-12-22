@@ -3,6 +3,7 @@ name: Windows release
 on:
   push:
     tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: read
@@ -10,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pack.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,15 +24,21 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Build, test and cross-publish
+        id: pack
         run: |
-          bash scripts/publish-win-x64.sh "$GITHUB_REF_NAME"
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            tag="v$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/WebLabel.Server/WebLabel.Server.csproj)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          bash scripts/publish-win-x64.sh "$tag"
           npm --prefix client audit --audit-level=moderate
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-release
           path: |
-            artifacts/congxin-fast-label-${{ github.ref_name }}-win-x64.zip
-            artifacts/congxin-fast-label-${{ github.ref_name }}-win-x64.zip.sha256
+            artifacts/congxin-fast-label-${{ steps.pack.outputs.tag }}-win-x64.zip
+            artifacts/congxin-fast-label-${{ steps.pack.outputs.tag }}-win-x64.zip.sha256
             artifacts/sumatrapdf-*-corresponding-source.tar.gz
             artifacts/sumatrapdf-*-corresponding-source.tar.gz.sha256
           if-no-files-found: error
@@ -46,8 +55,18 @@ jobs:
           path: release
       - name: Start, install service and print a PDF
         shell: pwsh
-        run: ./scripts/test-windows-release.ps1 -Archive "release/congxin-fast-label-$env:GITHUB_REF_NAME-win-x64.zip"
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          try {
+            ./scripts/test-windows-release.ps1 -Archive "release/congxin-fast-label-$env:RELEASE_TAG-win-x64.zip"
+          } catch {
+            $details = "$($_.Exception.Message) $($_.ScriptStackTrace)".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Windows release smoke test::$details"
+            throw
+          }
   release:
+    if: github.ref_type == 'tag'
     needs: test-windows
     runs-on: ubuntu-latest
     permissions:
