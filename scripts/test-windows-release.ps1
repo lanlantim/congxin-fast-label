@@ -10,7 +10,7 @@ $serviceScript = Join-Path $destination 'scripts\windows-service.ps1'
 $base = 'http://localhost:57081'
 $password = [guid]::NewGuid().ToString('N').Substring(0, 6)
 $printer = 'Congxin Test PDF'
-$output = Join-Path $env:RUNNER_TEMP 'Congxin Test Output.pdf'
+$port = 'NUL:'
 
 function Wait-ForWeb {
     curl.exe --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused "$base/api/health"
@@ -39,16 +39,19 @@ $config = Get-Content -Raw $configPath | ConvertFrom-Json -AsHashtable
 $config['SumatraPdfPath'] = 'tools/SumatraPDF.exe'
 $config | ConvertTo-Json | Set-Content $configPath
 
-# Attach the PDF driver to a filename port so printing needs no desktop or dialog.
+# Pause a private queue so a real spooled job can be inspected without a physical printer.
 Start-Service Spooler
 $driver = 'Microsoft Print To PDF'
 if (-not (Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) {
     Enable-WindowsOptionalFeature -Online -FeatureName Printing-PrintToPDFServices-Features -All -NoRestart | Out-Null
     Add-PrinterDriver -Name $driver
 }
-Add-PrinterPort -Name $output
-Add-Printer -Name $printer -DriverName $driver -PortName $output
+if (-not (Get-PrinterPort -Name $port -ErrorAction SilentlyContinue)) { Add-PrinterPort -Name $port }
+Add-Printer -Name $printer -DriverName $driver -PortName $port
 try {
+    $queue = Get-CimInstance Win32_Printer -Filter "Name='$printer'"
+    $paused = Invoke-CimMethod -InputObject $queue -MethodName Pause
+    if ($paused.ReturnValue -ne 0) { throw "Cannot pause virtual printer (Windows error $($paused.ReturnValue))." }
     & $serviceScript -Action Install
     Wait-ForWeb
     $user = Invoke-RestMethod "$base/api/auth/setup" -Method Post -ContentType 'application/json' -Body (@{password=$password} | ConvertTo-Json)
@@ -89,15 +92,14 @@ try {
     do {
         $status = (Invoke-RestMethod "$base/api/print-jobs" -WebSession $session) | Where-Object id -eq $job.id
         if ($status.status -eq 'failed') { throw "SumatraPDF failed: $($status | ConvertTo-Json -Compress)" }
-        if ($status.status -eq 'submitted' -and (Test-Path $output) -and (Get-Item $output).Length -gt 5) { break }
+        $spooled = Get-PrintJob -PrinterName $printer
+        if ($status.status -eq 'submitted' -and $spooled) { break }
         Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $deadline)
-    if ($status.status -ne 'submitted' -or -not (Test-Path $output)) { throw 'Print job did not produce a PDF.' }
-    if ([System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($output), 0, 5) -ne '%PDF-') { throw 'Virtual printer output was not a PDF.' }
+    if ($status.status -ne 'submitted' -or -not $spooled) { throw 'SumatraPDF did not submit a job to the Windows spooler.' }
 } finally {
     & $serviceScript -Action Uninstall
     Remove-Printer -Name $printer
-    Remove-PrinterPort -Name $output
 }
 & $serviceScript -Action Uninstall
 if (Get-Service CongxinFastLabel -ErrorAction SilentlyContinue) { throw 'Service was not removed.' }

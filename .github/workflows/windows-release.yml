@@ -53,7 +53,7 @@ jobs:
         with:
           name: windows-release
           path: release
-      - name: Start, install service and print a PDF
+      - name: Start, install service and verify PDF spooling
         shell: pwsh
         env:
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
@@ -61,7 +61,7 @@ jobs:
           try {
             ./scripts/test-windows-release.ps1 -Archive "release/congxin-fast-label-$env:RELEASE_TAG-win-x64.zip"
           } catch {
-            $details = "$($_.Exception.Message) $($_.ScriptStackTrace)".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            $details = "$($_.Exception.Message) $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)".Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=Windows release smoke test::$details"
             throw
           }
