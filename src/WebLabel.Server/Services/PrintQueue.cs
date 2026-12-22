@@ -34,9 +34,17 @@ public sealed class PrintWorker(PrintQueue queue, AppDatabase database, IConfigu
         await database.UpdatePrintJobAsync(job.JobId, "printing");
         try
         {
-            var configured = configuration["SumatraPdfPath"] ?? "tools/SumatraPDF.exe";
-            var executable = Path.IsPathRooted(configured) ? configured : Path.GetFullPath(Path.Combine(environment.ContentRootPath, configured));
-            if (!File.Exists(executable)) throw new FileNotFoundException("未找到 SumatraPDF.exe，请将其放入 tools 目录", executable);
+            var root = environment.ContentRootPath;
+            var bundled = Path.Combine(root, "third-party", "SumatraPDF.exe");
+            var toolsOverride = Path.Combine(root, "tools", "SumatraPDF.exe");
+            var configured = configuration["SumatraPdfPath"];
+            var executable = string.IsNullOrWhiteSpace(configured) ? toolsOverride : Path.GetFullPath(configured, root);
+            // Older configurations explicitly name the former default in tools/.
+            if (string.Equals(executable, toolsOverride, StringComparison.OrdinalIgnoreCase) && !File.Exists(executable)) executable = bundled;
+            if (!File.Exists(executable)) throw new FileNotFoundException("未找到 SumatraPDF.exe，请检查发行包是否完整或 SumatraPdfPath 是否正确", executable);
+
+            var printData = Path.Combine(database.DataDirectory, "sumatrapdf");
+            Directory.CreateDirectory(printData);
 
             var settings = BuildSettings(job.Profile, job.Copies);
             var start = new ProcessStartInfo
@@ -48,6 +56,8 @@ public sealed class PrintWorker(PrintQueue queue, AppDatabase database, IConfigu
                 RedirectStandardError = true,
                 WorkingDirectory = Path.GetDirectoryName(executable)!
             };
+            start.ArgumentList.Add("-appdata");
+            start.ArgumentList.Add(printData);
             start.ArgumentList.Add("-print-to");
             start.ArgumentList.Add(job.Profile.PrinterName);
             start.ArgumentList.Add("-print-settings");
@@ -76,8 +86,7 @@ public sealed class PrintWorker(PrintQueue queue, AppDatabase database, IConfigu
         var settings = new List<string> { profile.ScaleMode };
         if (!string.IsNullOrWhiteSpace(profile.PaperName)) settings.Add($"paper={profile.PaperName.Trim()}");
         if (profile.Orientation is "portrait" or "landscape") settings.Add(profile.Orientation);
-        // The uploaded PDF is already imposed on a paper-sized page. Sumatra's
-        // `center` is horizontal-only and is unsupported by the deployed 3.5.x.
+        // The uploaded PDF is already imposed on a paper-sized page.
         if (profile.Monochrome) settings.Add("monochrome");
         settings.Add($"{copies}x");
         if (!string.IsNullOrWhiteSpace(profile.ExtraSettings))

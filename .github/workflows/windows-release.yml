@@ -22,54 +22,33 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Build, test and cross-publish
         run: |
-          bash scripts/publish-win-x64.sh
+          bash scripts/publish-win-x64.sh "$GITHUB_REF_NAME"
           npm --prefix client audit --audit-level=moderate
-          python3 scripts/package-win-x64.py "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-release
           path: |
-            artifacts/*.zip
-            artifacts/*.zip.sha256
+            artifacts/congxin-fast-label-${{ github.ref_name }}-win-x64.zip
+            artifacts/congxin-fast-label-${{ github.ref_name }}-win-x64.zip.sha256
+            artifacts/sumatrapdf-*-corresponding-source.tar.gz
+            artifacts/sumatrapdf-*-corresponding-source.tar.gz.sha256
           if-no-files-found: error
-  test-windows-service:
+  test-windows:
     needs: build
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-release
-      - name: Install, initialize, restart and uninstall Windows service
-        shell: powershell
-        run: |
-          $zip = Get-ChildItem *.zip
-          $destination = Join-Path $env:RUNNER_TEMP 'Congxin Fast Label Test'
-          Expand-Archive $zip.FullName -DestinationPath $destination
-          $serviceScript = Join-Path $destination 'scripts\windows-service.ps1'
-          $api = 'http://localhost:57081/api'
-          $password = [guid]::NewGuid().ToString('N').Substring(0, 6)
-          try {
-            & $serviceScript -Action Install
-            curl.exe --silent --show-error --fail --retry 15 --retry-delay 1 --retry-connrefused "$api/health"
-            if ($LASTEXITCODE -ne 0) { throw 'Windows service did not start serving HTTP.' }
-            $setup = Invoke-RestMethod "$api/auth/setup"
-            if (-not $setup.required -or -not $setup.local) { throw 'Fresh Windows service did not allow local setup.' }
-            $user = Invoke-RestMethod "$api/auth/setup" -Method Post -ContentType 'application/json' -Body (@{password=$password} | ConvertTo-Json)
-            if ($user.role -ne 'admin' -or $user.mustChangePassword) { throw 'Browser initialization did not create an active administrator.' }
-            Restart-Service CongxinFastLabel
-            & $serviceScript -Action Install
-            curl.exe --silent --show-error --fail --retry 15 --retry-delay 1 --retry-connrefused "$api/health"
-            if ($LASTEXITCODE -ne 0) { throw 'Windows service did not recover after restart.' }
-            $user = Invoke-RestMethod "$api/auth/login" -Method Post -ContentType 'application/json' -Body (@{username='admin';password=$password} | ConvertTo-Json)
-            if ($user.role -ne 'admin') { throw 'Administrator did not survive service restart.' }
-          } finally {
-            & $serviceScript -Action Uninstall
-          }
-          & $serviceScript -Action Uninstall
-          if (Get-Service CongxinFastLabel -ErrorAction SilentlyContinue) { throw 'Service was not removed.' }
-          if (-not (Test-Path (Join-Path $destination 'data\congxin-fast-label.db'))) { throw 'Removing the service deleted the database.' }
+          path: release
+      - name: Start, install service and print a PDF
+        shell: pwsh
+        run: ./scripts/test-windows-release.ps1 -Archive "release/congxin-fast-label-$env:GITHUB_REF_NAME-win-x64.zip"
   release:
-    needs: test-windows-service
+    needs: test-windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,13 +62,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd release
-          sha256sum --check -- *.zip.sha256
+          sha256sum --check -- *.sha256
+          source=(sumatrapdf-*-corresponding-source.tar.gz)
+          cat > notes.md <<EOF
+          下载 Windows x64 ZIP，完整解压后运行 \`CongxinFastLabel.exe\`；也可以用 \`install-service.cmd\` 安装开机自启服务。首次在运行程序的电脑上打开 http://localhost:57081 设置管理员密码。
+
+          已附带未经修改的官方 SumatraPDF x64 便携版；无需单独下载它。仍需安装目标打印机的 Windows 驱动。
+
+          **SumatraPDF 对应源码（免费）**：[${source[0]}](https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/${source[0]})
+
+          SumatraPDF 和 MuPDF 分别保留 GPLv3 和 AGPLv3 等上游许可；原始声明在 Windows ZIP 的 \`third-party-licenses/SumatraPDF/\`。Congxin Fast Label 源码仍为 MIT。
+
+          仅用于受信任的局域网；后端存在已知 ImageSharp 安全公告，请勿处理不可信图片。
+          EOF
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Congxin Fast Label $GITHUB_REF_NAME" \
-            --notes 'Windows x64 便携版：解压后直接运行 CongxinFastLabel.exe，或双击 install-service.cmd 注册为开机自启服务。首次在运行程序的电脑打开 http://localhost:57081 设置管理员密码（至少 6 个字符）。uninstall-service.cmd 只移除服务，不删数据。仅用于受信任的局域网；后端存在已知 ImageSharp 安全公告，请勿处理不可信图片。' \
-            -- *.zip *.zip.sha256
-      - name: Withdraw superseded v0.1.0 binary release
-        if: github.ref_name == 'v0.1.1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release delete v0.1.0 --repo "$GITHUB_REPOSITORY" --yes
+            --notes-file notes.md \
+            -- *.zip "${source[0]}" *.sha256

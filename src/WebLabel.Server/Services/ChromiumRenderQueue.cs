@@ -50,7 +50,13 @@ public sealed class ChromiumRenderQueue : IAsyncDisposable
         try
         {
             if (_browser is { IsConnected: true }) return _browser;
-            _playwright ??= await Playwright.CreateAsync();
+            if (_playwright is null)
+            {
+                // Single-file publishes leave the Playwright driver beside the executable.
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PLAYWRIGHT_DRIVER_SEARCH_PATH")))
+                    Environment.SetEnvironmentVariable("PLAYWRIGHT_DRIVER_SEARCH_PATH", AppContext.BaseDirectory);
+                _playwright = await Playwright.CreateAsync();
+            }
             _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
             _jobs = 0;
             return _browser;

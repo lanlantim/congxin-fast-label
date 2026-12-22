@@ -14,7 +14,7 @@
 - 打印配置、打印队列、SumatraPDF 静默打印和记录；
 - Windows x64 自包含发布，无需安装 .NET 或 IIS。
 
-详细方案见 [PROJECT_PLAN.md](PROJECT_PLAN.md)，视觉规范见 [DESIGN.md](DESIGN.md)。
+详细方案见仓库中的 [PROJECT_PLAN.md](https://github.com/lanlantim/congxin-fast-label/blob/main/PROJECT_PLAN.md)，视觉规范见 [DESIGN.md](https://github.com/lanlantim/congxin-fast-label/blob/main/DESIGN.md)。
 
 ## 开发环境
 
@@ -39,7 +39,7 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 
 ## Windows 下载与运行
 
-在 [GitHub Releases](https://github.com/lanlantim/congxin-fast-label/releases) 下载 `congxin-fast-label-*-win-x64.zip` 并完整解压。不需要安装向导或预装 .NET。
+在 [GitHub Releases](https://github.com/lanlantim/congxin-fast-label/releases) 下载 `congxin-fast-label-*-win-x64.zip` 并完整解压。根目录直接运行 `CongxinFastLabel.exe`，不会看到一长串 DLL。已附带 SumatraPDF 便携版，不需要安装 .NET 或另下载 PDF 打印工具；实际打印仍需在 Windows 安装打印机和驱动。
 
 - **临时测试：** 双击 `CongxinFastLabel.exe`。关闭控制台即停止。
 - **后台常驻：** 先关闭控制台，再双击 `install-service.cmd` 并批准管理员提示。服务立即启动、开机自启，不需要保持控制台开启。建议先将程序放在固定目录，例如 `C:\CongxinFastLabel`。
@@ -49,7 +49,7 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 
 ## 从源码构建 Windows 版
 
-在 PowerShell 中：
+除上述开发工具外，打包需要 Python 3.11+。在 PowerShell 中：
 
 ```powershell
 ./scripts/publish-win-x64.ps1
@@ -61,13 +61,7 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 ./scripts/publish-win-x64.sh
 ```
 
-产物位于 `artifacts/win-x64`。复制整个目录到 Windows 即可运行：
-
-```powershell
-./CongxinFastLabel.exe
-```
-
-生产主机需要安装打印机驱动，并将 `SumatraPDF.exe` 放到发布目录的 `tools` 子目录。未放置 SumatraPDF 时，编辑、保存和 PDF 导出仍可使用，但打印任务会失败并记录明确错误。
+产物位于 `artifacts/`：Windows ZIP、SumatraPDF 对应源码归档及两者的 SHA-256 校验文件。解压整个 Windows ZIP 后运行 `CongxinFastLabel.exe`。
 
 ## 打印 API
 
@@ -75,8 +69,8 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 
 ## 生产数据
 
-运行数据位于发布目录下的 `data`。更新程序前备份该目录和 `appsettings.json`，不要用新发布包覆盖已有 `data`。公开版使用独立数据库；不要直接拿原系统的数据目录部署公开版。
+运行数据位于发布目录下的 `data`。[升级到新版](doc/OPERATIONS.md#从旧版迁移到干净目录)前先停止旧程序，备份 `data` 和 `appsettings.json`。如果想去掉旧版遗留的 DLL，请解压到新目录，再迁移配置及数据，不要直接覆盖解压。公开版使用独立数据库；不要直接拿原系统的数据目录部署公开版。
 
 ## 许可证
 
-本项目源码采用 [MIT 许可证](LICENSE)。Windows ZIP 中的第三方组件保留原许可证，相关声明位于 `third-party-licenses/` 目录及组件自身的许可文件中。
+本项目源码采用 [MIT 许可证](LICENSE)。另附的官方 SumatraPDF 3.6.1 便携版是独立程序，**不适用本项目的 MIT 许可证**。Windows ZIP 的 `third-party-licenses/SumatraPDF/` 保留上游的 GPLv3、BSD、MuPDF 的 AGPLv3、作者及其他依赖声明。与 EXE 匹配的 `sumatrapdf-3.6.1-corresponding-source.tar.gz` 在同一 GitHub Release 中免费下载。其他第三方组件也保留各自的许可。

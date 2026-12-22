@@ -7,21 +7,39 @@ import sys
 import zipfile
 from pathlib import Path
 from urllib.request import urlopen
+from xml.etree import ElementTree
+
+from bundle_sumatrapdf import bundle_sumatrapdf
 
 root = Path(__file__).resolve().parents[1]
-publish = root / 'artifacts' / 'win-x64'
-tag = sys.argv[1]
-if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
-    raise SystemExit('Expected a release tag such as v0.1.0')
-for required in ('CongxinFastLabel.exe', 'appsettings.json', 'wwwroot/index.html', 'LICENSE', 'README.md',
-                 'install-service.cmd', 'uninstall-service.cmd', 'scripts/windows-service.ps1'):
+server = root / 'src' / 'WebLabel.Server'
+publish = Path(sys.argv[1])
+tag = sys.argv[2]
+version = ElementTree.parse(server / 'WebLabel.Server.csproj').findtext('PropertyGroup/Version')
+if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag) or tag != f'v{version}':
+    raise SystemExit(f'Release tag must match application version v{version}')
+for required in ('CongxinFastLabel.exe', 'appsettings.json', 'wwwroot/index.html', '.playwright/node/win32_x64/node.exe'):
     if not (publish / required).is_file():
         raise SystemExit(f'Missing publish output: {required}')
+if any(publish.glob('*.dll')):
+    raise SystemExit('Unbundled DLLs in the Windows distribution root')
+
+artifacts = root / 'artifacts'
+artifacts.mkdir(exist_ok=True)
+for filename in ('LICENSE', 'README.md'):
+    shutil.copyfile(root / filename, publish / filename)
+for filename in ('install-service.cmd', 'uninstall-service.cmd', 'windows-service.ps1'):
+    dest = publish / 'scripts' / filename if filename.endswith('.ps1') else publish / filename
+    dest.parent.mkdir(exist_ok=True)
+    shutil.copyfile(root / 'scripts' / filename, dest)
+(publish / 'doc').mkdir(exist_ok=True)
+for filename in ('OPERATIONS.md', 'DYNAMIC_PRINTING.md'):
+    shutil.copyfile(root / 'doc' / filename, publish / 'doc' / filename)
 
 notices = publish / 'third-party-licenses'
 notices.mkdir(exist_ok=True)
 cache = Path(os.environ.get('NUGET_PACKAGES', Path.home() / '.nuget' / 'packages'))
-libraries = json.loads((publish / 'CongxinFastLabel.deps.json').read_text(encoding='utf-8'))['libraries']
+libraries = json.loads((server / 'bin' / 'Release' / 'net8.0' / 'win-x64' / 'CongxinFastLabel.deps.json').read_text(encoding='utf-8'))['libraries']
 for library in libraries:
     if library.startswith('runtimepack.'):
         name, version = library.removeprefix('runtimepack.').split('/')
@@ -53,7 +71,8 @@ for filename, source in upstream.items():
     with urlopen(f'https://raw.githubusercontent.com/{source}', timeout=30) as response:
         (notices / filename).write_bytes(response.read())
 
-archive = publish.parent / f'congxin-fast-label-{tag}-win-x64.zip'
+source = bundle_sumatrapdf(publish, artifacts, tag)
+archive = artifacts / f'congxin-fast-label-{tag}-win-x64.zip'
 excluded_dirs = {'data', 'logs', 'tools', 'fonts', 'tmp', 'backups'}
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
     for directory, subdirs, filenames in os.walk(publish):
@@ -63,12 +82,15 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for filename in filenames:
             if filename.endswith(('.pdb', '.db', '.sqlite', '.sqlite3')) or (filename.startswith('appsettings.') and filename != 'appsettings.json'):
                 continue
+            if relative == Path('.') and filename not in {'CongxinFastLabel.exe', 'appsettings.json', 'install-service.cmd', 'uninstall-service.cmd', 'LICENSE', 'README.md'}:
+                continue
             bundle.write(Path(directory) / filename, (relative / filename).as_posix())
 with zipfile.ZipFile(archive) as bundle:
     bad = bundle.testzip()
     if bad is not None:
         raise SystemExit(f'Invalid archive member: {bad}')
-with archive.open('rb') as compressed:
-    digest = hashlib.file_digest(compressed, 'sha256').hexdigest()
-archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
-print(archive)
+for asset in (archive, source):
+    with asset.open('rb') as compressed:
+        digest = hashlib.file_digest(compressed, 'sha256').hexdigest()
+    asset.with_name(asset.name + '.sha256').write_text(f'{digest}  {asset.name}\n', encoding='ascii')
+    print(asset)
