@@ -13,7 +13,8 @@ publish = root / 'artifacts' / 'win-x64'
 tag = sys.argv[1]
 if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
     raise SystemExit('Expected a release tag such as v0.1.0')
-for required in ('CongxinFastLabel.exe', 'appsettings.json', 'wwwroot/index.html', 'LICENSE', 'README.md'):
+for required in ('CongxinFastLabel.exe', 'appsettings.json', 'wwwroot/index.html', 'LICENSE', 'README.md',
+                 'install-service.cmd', 'uninstall-service.cmd', 'scripts/windows-service.ps1'):
     if not (publish / required).is_file():
         raise SystemExit(f'Missing publish output: {required}')
 

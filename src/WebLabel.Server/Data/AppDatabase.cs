@@ -163,20 +163,35 @@ public sealed class AppDatabase(IConfiguration configuration, IWebHostEnvironmen
         }
         await db.ExecuteAsync("CREATE UNIQUE INDEX IF NOT EXISTS ux_warehouse_print_routes_channel_code ON warehouse_print_routes(channel_code) WHERE channel_code IS NOT NULL");
         await db.ExecuteAsync("UPDATE warehouse_print_routes SET channel_code=warehouse_code || '_' || template_id WHERE channel_code IS NULL");
+    }
 
-        if (await db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM users") == 0)
-        {
-            var username = configuration["BootstrapAdmin:Username"]?.Trim() ?? "admin";
-            var password = configuration["BootstrapAdmin:Password"];
-            if (password is null || password.Trim().Length < 10)
-                throw new InvalidOperationException("Configure BootstrapAdmin:Password (at least 10 characters) before starting with an empty user database.");
-            var hash = _passwordHasher.HashPassword(username, password);
-            await db.ExecuteAsync("""
-                INSERT INTO users(username, display_name, password_hash, role, status, must_change_password, created_at)
-                VALUES (@username, '内置管理员', @hash, 'admin', 'active', 1, @now)
-                """, new { username, hash, now = UtcNow() });
-            logger.LogWarning("Created bootstrap administrator '{Username}'. Change its password immediately after first login.", username);
-        }
+    public async Task<bool> RequiresSetupAsync()
+    {
+        await using var db = OpenConnection();
+        return !await db.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM users)");
+    }
+
+    public async Task<UserRecord> SetupAdministratorAsync(string password)
+    {
+        ValidatePassword(password);
+        const string username = "admin";
+        const string displayName = "内置管理员";
+        var hash = _passwordHasher.HashPassword(username, password);
+        var now = UtcNow();
+        await using var db = OpenConnection();
+        var id = await db.ExecuteScalarAsync<long?>("""
+            INSERT INTO users(username, display_name, password_hash, role, status, created_at, last_login_at)
+            SELECT @username, @displayName, @hash, 'admin', 'active', @now, @now
+            WHERE NOT EXISTS (SELECT 1 FROM users)
+            RETURNING id;
+            """, new { username, displayName, hash, now });
+        if (id is null) throw new ConflictException("管理员已初始化，请直接登录");
+        return new UserRecord { Id = id.Value, Username = username, DisplayName = displayName, Role = "admin", Status = "active", CreatedAt = now, LastLoginAt = now };
+    }
+
+    private static void ValidatePassword(string password)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 6) throw new ArgumentException("密码至少需要 6 个字符");
     }
 
     public async Task<(UserRecord User, string PasswordHash)?> FindUserForLoginAsync(string username)
@@ -206,7 +221,7 @@ public sealed class AppDatabase(IConfiguration configuration, IWebHostEnvironmen
         var row = await db.QuerySingleOrDefaultAsync<PasswordRow>("SELECT username Username, password_hash PasswordHash FROM users WHERE id=@userId AND status='active'", new { userId });
         if (row is null || !VerifyPassword(row.Username, row.PasswordHash, currentPassword))
             throw new UnauthorizedAccessException("当前密码不正确");
-        if (newPassword.Length < 10) throw new ArgumentException("新密码至少需要 10 个字符");
+        ValidatePassword(newPassword);
         var hash = _passwordHasher.HashPassword(row.Username, newPassword);
         await db.ExecuteAsync("UPDATE users SET password_hash=@hash, must_change_password=0 WHERE id=@userId", new { hash, userId });
     }
@@ -578,7 +593,7 @@ public sealed class AppDatabase(IConfiguration configuration, IWebHostEnvironmen
         var username = request.Username.Trim(); var displayName = request.DisplayName.Trim();
         if (username.Length < 1 || username.Length > 80) throw new ArgumentException("用户名长度必须为 1 到 80 个字符");
         if (displayName.Length < 1 || displayName.Length > 120) throw new ArgumentException("显示名称不能为空");
-        if (request.Password.Length < 10) throw new ArgumentException("初始密码至少需要 10 个字符");
+        ValidatePassword(request.Password);
         if (request.Role is not ("admin" or "user")) throw new ArgumentException("无效的用户角色");
         var hash = _passwordHasher.HashPassword(username, request.Password); var now = UtcNow();
         await using var db = OpenConnection();

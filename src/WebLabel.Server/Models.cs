@@ -138,5 +138,6 @@ public sealed record IntegrationPrintRequest(string? PrintChannelCode, long? Tem
 public sealed record UpdateUserRequest(string Role, string Status);
 public sealed record CreateLocalUserRequest(string Username, string DisplayName, string Password, string Role);
 public sealed record SessionUser(long Id, string Username, string DisplayName, string Role, bool MustChangePassword);
+public sealed record SetupRequest(string Password);
 
 public sealed class ConflictException(string message) : Exception(message);

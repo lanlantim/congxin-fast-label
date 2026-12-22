@@ -23,13 +23,12 @@
 
 ```bash
 (cd client && npm ci && npm run build)
-read -rsp '设置初始管理员密码（至少 10 字符）: ' BootstrapAdmin__Password; echo
-BootstrapAdmin__Password="$BootstrapAdmin__Password" dotnet run --project src/WebLabel.Server
+dotnet run --project src/WebLabel.Server
 ```
 
 访问 `http://localhost:57081`。
 
-初始管理员用户名为 `admin`，可用 `BootstrapAdmin__Username` 覆盖。全新数据库必须显式配置 `BootstrapAdmin__Password`（或 `BootstrapAdmin:Password`）；没有默认密码。登录后界面会要求改密；已有数据库不会因启动配置变动而重置密码。管理员可在「系统设置 → 用户权限」创建其他本地账号。
+全新数据库首次访问时，在运行程序的电脑上用浏览器设置 `admin` 的密码（至少 6 个字符），不用设置环境变量。没有默认密码，其他电脑不能抢先初始化。已有数据库继续使用原账号和密码。管理员可在「系统设置 → 用户权限」创建其他本地账号。
 
 ## 验证
 
@@ -40,17 +39,13 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 
 ## Windows 下载与运行
 
-在 [GitHub Releases](https://github.com/lanlantim/congxin-fast-label/releases) 下载 `congxin-fast-label-*-win-x64.zip`，完整解压后从该目录打开 PowerShell。此包是便携版，不需要安装向导或预装 .NET。
+在 [GitHub Releases](https://github.com/lanlantim/congxin-fast-label/releases) 下载 `congxin-fast-label-*-win-x64.zip` 并完整解压。不需要安装向导或预装 .NET。
 
-首次启动需要创建初始管理员密码（至少 10 个字符）：
+- **临时测试：** 双击 `CongxinFastLabel.exe`。关闭控制台即停止。
+- **后台常驻：** 先关闭控制台，再双击 `install-service.cmd` 并批准管理员提示。服务立即启动、开机自启，不需要保持控制台开启。建议先将程序放在固定目录，例如 `C:\CongxinFastLabel`。
+- **移除服务：** 双击 `uninstall-service.cmd` 并批准管理员提示。仅停止并注销服务，保留程序、配置和数据。也可在 `services.msc` 中手动启动或停止。详见[运行手册](doc/OPERATIONS.md)。
 
-```powershell
-$password = Read-Host '设置初始管理员密码' -AsSecureString
-$env:BootstrapAdmin__Password = [pscredential]::new('admin', $password).GetNetworkCredential().Password
-try { .\CongxinFastLabel.exe } finally { Remove-Item Env:BootstrapAdmin__Password }
-```
-
-打开 `http://localhost:57081`，使用 `admin` 登录并修改初始密码。有了本地数据库后，无需在下次启动时重复设置。只在受信任的局域网内使用，不要把服务直接暴露到公网。当前后端 PDF 依赖间接使用的 ImageSharp 仍有[已知安全公告](https://github.com/advisories/GHSA-2cmq-823j-5qj8)，不要处理不可信来源的图片。
+在运行程序的电脑上打开 `http://localhost:57081`，首次设置至少 6 个字符的管理员密码；之后使用 `admin` 正常登录。不要把服务直接暴露到公网。后端 PDF 依赖间接使用的 ImageSharp 仍有[已知安全公告](https://github.com/advisories/GHSA-2cmq-823j-5qj8)，不要处理不可信来源的图片。
 
 ## 从源码构建 Windows 版
 
@@ -72,7 +67,7 @@ try { .\CongxinFastLabel.exe } finally { Remove-Item Env:BootstrapAdmin__Passwor
 ./CongxinFastLabel.exe
 ```
 
-首次运行 Windows 发布包也要为运行进程配置 `BootstrapAdmin:Password`，再用本地管理员账号登录并改密。不要提交含密码的部署配置。生产主机需要安装打印机驱动，并将 `SumatraPDF.exe` 放到发布目录的 `tools` 子目录。未放置 SumatraPDF 时，编辑、保存和 PDF 导出仍可使用，但打印任务会失败并记录明确错误。
+生产主机需要安装打印机驱动，并将 `SumatraPDF.exe` 放到发布目录的 `tools` 子目录。未放置 SumatraPDF 时，编辑、保存和 PDF 导出仍可使用，但打印任务会失败并记录明确错误。
 
 ## 打印 API
 

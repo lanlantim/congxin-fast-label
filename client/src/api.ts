@@ -10,8 +10,12 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+export type SetupStatus = { required: boolean; local: boolean };
+
 export const api = {
   me: () => request<SessionUser>('/api/auth/me'),
+  setupStatus: () => request<SetupStatus>('/api/auth/setup'),
+  setupAdministrator: (password: string) => request<SessionUser>('/api/auth/setup', { method: 'POST', body: JSON.stringify({ password }) }),
   login: (username: string, password: string) => request<SessionUser>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   changePassword: (currentPassword: string, newPassword: string) => request<SessionUser>('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),

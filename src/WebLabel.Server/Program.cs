@@ -1,9 +1,12 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Win32;
 using WebLabel;
 using WebLabel.Data;
@@ -57,6 +60,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     };
 });
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress, _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
 
 var app = builder.Build();
 var database = app.Services.GetRequiredService<AppDatabase>();
@@ -108,8 +117,19 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 var api = app.MapGroup("/api");
+
+api.MapGet("/auth/setup", async (HttpContext context, AppDatabase db) =>
+    Results.Ok(new { required = await db.RequiresSetupAsync(), local = IsLocalSetup(context) }));
+api.MapPost("/auth/setup", async (SetupRequest request, HttpContext context, AppDatabase db) =>
+{
+    if (!IsLocalSetup(context)) return Results.Json(new { error = "请在服务所在电脑通过 localhost 完成初始化" }, statusCode: 403);
+    var user = await db.SetupAdministratorAsync(request.Password);
+    await SignInAsync(context, user);
+    return Results.Ok(ToSession(user));
+});
 
 api.MapPost("/auth/login", async (LoginRequest request, HttpContext context, AppDatabase db) =>
 {
@@ -121,7 +141,7 @@ api.MapPost("/auth/login", async (LoginRequest request, HttpContext context, App
     await db.TouchLoginAsync(found.User.Id);
     await SignInAsync(context, found.User);
     return Results.Ok(ToSession(found.User));
-});
+}).RequireRateLimiting("login");
 
 api.MapPost("/auth/logout", async (HttpContext context) =>
 {
@@ -401,6 +421,15 @@ app.Use(async (context, next) =>
 });
 
 app.Run();
+
+static bool IsLocalSetup(HttpContext context)
+{
+    var remote = context.Connection.RemoteIpAddress;
+    if (remote is null || !IPAddress.IsLoopback(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote)) return false;
+    var host = context.Request.Host.Host.Trim('[', ']');
+    return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+        || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
+}
 
 static async Task SignInAsync(HttpContext context, UserRecord user)
 {

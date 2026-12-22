@@ -12,7 +12,7 @@
 
 ## 登录与打印
 
-账号由本地 SQLite 管理。首个管理员由启动配置初始化；登录后修改初始密码，再为其他用户创建账号。外部应用可使用独立的 [打印 API](DYNAMIC_PRINTING.md)，其 API Key 不提供用户身份或浏览器会话。
+账号由本地 SQLite 管理。首次在运行程序的电脑上打开网页设置管理员密码；已有账号无需重新初始化。外部应用可使用独立的 [打印 API](DYNAMIC_PRINTING.md)，其 API Key 不提供用户身份或浏览器会话。
 
 Windows 自包含发布不需要预装 .NET、Node.js、IIS 或 SQLite。服务注册、SumatraPDF 及共享打印机配置见[运行手册](OPERATIONS.md)。
 

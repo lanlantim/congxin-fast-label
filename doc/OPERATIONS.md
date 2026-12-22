@@ -1,28 +1,18 @@
 # CongxinFastLabel 运行与更新注意事项
 
-## 首次创建 Windows 服务
+## 安装和移除 Windows 服务
 
-必须使用管理员 PowerShell。假设程序目录为 `D:\congxin-fast-label`：
+将完整 Windows ZIP 解压到固定目录（例如 `C:\CongxinFastLabel`）。不要把服务放在其他普通用户可修改的共享目录。若已双击运行 `CongxinFastLabel.exe`，先关闭控制台，避免占用端口 `57081`。
 
-```powershell
-sc.exe create CongxinFastLabel binPath= 'D:\congxin-fast-label\CongxinFastLabel.exe' start= auto DisplayName= 'CongxinFastLabel 标签服务'
-sc.exe start CongxinFastLabel
-sc.exe query CongxinFastLabel
-```
+- 双击 `install-service.cmd` 并批准管理员提示：注册 `CongxinFastLabel`，启动并设置开机自启。
+- 双击 `uninstall-service.cmd` 并批准管理员提示：停止并注销服务，保留程序目录、配置和数据。
+- 在 `services.msc` 查找 **Congxin Fast Label**，或在管理员 PowerShell 运行 `Get-Service CongxinFastLabel`。仅暂停测试可运行 `Stop-Service CongxinFastLabel`，无需卸载。
 
-首次启动前按 [README](../README.md) 配置初始管理员密码，确保服务进程能读取该配置。
-
-停止服务：
-
-```powershell
-sc.exe stop CongxinFastLabel
-```
-
-`sc.exe` 的等号和值之间必须有空格，例如 `binPath= '...'`。
+首次在服务所在电脑打开 `http://localhost:57081` 设置管理员密码，不需要给服务写入密码配置。服务默认使用 Windows 的 `Local Service` 账户；脚本为其授予程序读取权限以及 `data` 和 `logs` 写入权限。若修改了数据目录，需为实际目录配置对应权限。
 
 ## 远程共享打印机
 
-不要默认让 `SYSTEM` 账户访问远程共享打印机。`SYSTEM` 通常无法看到用户安装的远程打印机，会导致打印失败。
+`Local Service` 通常无法使用你个人账号安装的远程共享打印机。需要访问共享打印机时，请用有权限的专用 Windows 账号运行服务。
 
 建议创建专用账户，例如 `webprint`：
 
