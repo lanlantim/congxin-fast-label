@@ -38,7 +38,21 @@ BootstrapAdmin__Password="$BootstrapAdmin__Password" dotnet run --project src/We
 dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 ```
 
-## Windows 发布
+## Windows 下载与运行
+
+在 [GitHub Releases](https://github.com/lanlantim/congxin-fast-label/releases) 下载 `congxin-fast-label-*-win-x64.zip`，完整解压后从该目录打开 PowerShell。此包是便携版，不需要安装向导或预装 .NET。
+
+首次启动需要创建初始管理员密码（至少 10 个字符）：
+
+```powershell
+$password = Read-Host '设置初始管理员密码' -AsSecureString
+$env:BootstrapAdmin__Password = [pscredential]::new('admin', $password).GetNetworkCredential().Password
+try { .\CongxinFastLabel.exe } finally { Remove-Item Env:BootstrapAdmin__Password }
+```
+
+打开 `http://localhost:57081`，使用 `admin` 登录并修改初始密码。有了本地数据库后，无需在下次启动时重复设置。只在受信任的局域网内使用，不要把服务直接暴露到公网。当前后端 PDF 依赖间接使用的 ImageSharp 仍有[已知安全公告](https://github.com/advisories/GHSA-2cmq-823j-5qj8)，不要处理不可信来源的图片。
+
+## 从源码构建 Windows 版
 
 在 PowerShell 中：
 
@@ -67,3 +81,7 @@ dotnet test tests/WebLabel.Server.Tests/WebLabel.Server.Tests.csproj -c Release
 ## 生产数据
 
 运行数据位于发布目录下的 `data`。更新程序前备份该目录和 `appsettings.json`，不要用新发布包覆盖已有 `data`。公开版使用独立数据库；不要直接拿原系统的数据目录部署公开版。
+
+## 许可证
+
+本项目源码采用 [MIT 许可证](LICENSE)。Windows ZIP 中的第三方组件保留原许可证，相关声明位于 `third-party-licenses/` 目录及组件自身的许可文件中。
